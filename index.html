@@ -1,114 +1,106 @@
-<!DOCTYPE html>
-<html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#000000">
-<link rel="manifest" href="manifest.json">
-<title>UbiNaica</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>UbiNaica</title><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>body{margin:0;font-family:Arial;background:#111;color:#fff}#map{height:55vh}.panel{padding:12px;overflow:auto;height:45vh;box-sizing:border-box}input,button,select{width:100%;padding:12px;margin:5px 0;border-radius:10px;border:0;box-sizing:border-box;font-size:16px}button{background:#22c55e;color:#fff;font-weight:bold}.gris{background:#333}.rojo{background:#dc2626}.azul{background:#2563eb}.fila{display:flex;gap:6px}.fila button{flex:1}.persona{background:#222;padding:10px;border-radius:10px;margin:6px 0}.chico{font-size:13px;color:#bbb}h2,h3{margin:6px 0}</style></head>
+<body><div id="map"></div><div class="panel">
+<div class="fila"><button class="gris" onclick="capa('mapa')">Mapa</button><button class="gris" onclick="capa('sat')">Satélite</button><button class="gris" onclick="capa('hib')">Híbrido</button></div>
+
+<div id="login"><h2>UbiNaica</h2><p class="chico">Entra con el usuario y PIN que te dio tu administrador.</p>
+<input id="nombre" placeholder="Tu nombre"><input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+<button onclick="entrar()">Entrar</button><p id="msg"></p></div>
+
+<div id="app" style="display:none"><h3 id="hola"></h3>
+<button id="btnJornada" onclick="iniciar()">▶ Iniciar jornada y compartir</button>
+<button class="rojo" onclick="terminar(true)">■ Terminar mi jornada</button>
+<p id="estado" class="chico"></p></div>
+
+<div id="admin" style="display:none"><h3>Panel administrador</h3>
+<input id="nuevoNombre" placeholder="Nombre del repartidor"><input id="nuevoPin" inputmode="numeric" placeholder="PIN para él">
+<button class="azul" onclick="agregar()">+ Agregar usuario</button><div id="usuarios"></div></div>
+
+<h3>Personas</h3><div id="lista"></div>
+<button class="gris" onclick="quitarRuta()">Quitar ruta del historial</button>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-<style>
-*{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif}
-body{margin:0;background:#000;color:#fff;overflow:hidden}
-#map{height:100dvh;background:#111}
-.leaflet-tile{filter:invert(90%) hue-rotate(180deg) brightness(.9) contrast(.9)}
-.sat .leaflet-tile{filter:none}
-#top{position:fixed;z-index:1000;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
-#logo{background:#000;color:#fff;padding:10px 16px;border-radius:999px;font-weight:800;font-size:18px;box-shadow:0 4px 20px rgba(0,0,0,.4);pointer-events:auto}
-#logo span{color:#06c167}
-.fab{width:48px;height:48px;border:0;border-radius:50%;background:#fff;color:#000;font-size:20px;box-shadow:0 4px 16px rgba(0,0,0,.35);cursor:pointer;pointer-events:auto}
-.fab.on{background:#06c167;color:#fff}
-#side{position:fixed;z-index:1000;right:14px;bottom:230px;display:flex;flex-direction:column;gap:10px}
-#sheet{position:fixed;z-index:1000;left:0;right:0;bottom:0;background:#111;border-radius:24px 24px 0 0;padding:10px 18px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.5);max-height:46dvh;display:flex;flex-direction:column}
-#handle{width:44px;height:5px;background:#444;border-radius:99px;margin:2px auto 12px}
-h2{margin:0 0 4px;font-size:20px}
-#sub{color:#aaa;font-size:13px;margin-bottom:12px}
-#lista{overflow:auto}
-.persona{display:flex;align-items:center;gap:12px;padding:11px 4px;border-top:1px solid #222;cursor:pointer}
-.avatar{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;flex:none}
-.nombre{font-weight:700}.detalle{color:#999;font-size:13px}
-.punto{width:10px;height:10px;border-radius:50%;background:#06c167;margin-left:auto;flex:none}
-.punto.off{background:#555}
-#share{margin-top:14px;display:flex;gap:8px}
-input{flex:1;min-width:0;background:#222;border:1px solid #333;color:#fff;border-radius:12px;padding:14px;font-size:16px;outline:none}
-#btn{background:#06c167;color:#fff;border:0;border-radius:12px;padding:14px 18px;font-weight:800;font-size:15px;cursor:pointer}
-#btn.stop{background:#e11900}
-.pin{width:42px;height:42px;border-radius:50%;border:3px solid #fff;display:grid;place-items:center;color:#fff;font-weight:800;box-shadow:0 4px 14px rgba(0,0,0,.5)}
-.leaflet-control-attribution{display:none}
-body.solo #map,body.solo #side,body.solo #lista,body.solo #handle{display:none}
-body.solo #top{justify-content:center;top:60px}
-body.solo #logo{font-size:34px;background:none;box-shadow:none}
-body.solo #sheet{top:150px;max-height:none;border-radius:24px;margin:0 16px;bottom:auto}
-body.solo #share{flex-direction:column}
-body.solo #btn{padding:18px;font-size:17px}
-</style></head><body>
-<div id="map"></div>
-<div id="top"><div id="logo">Ubi<span>Naica</span></div><button class="fab" id="btnSat">🛰️</button></div>
-<div id="side"><button class="fab" id="btnFollow">◎</button></div>
-<div id="sheet">
-<div id="handle"></div>
-<h2 id="titulo">Personas en vivo</h2>
-<div id="sub">Toca una persona para verla en el mapa</div>
-<div id="lista"><div class="detalle">Esperando ubicaciones...</div></div>
-<div id="share">
-<input id="nombre" placeholder="Tu nombre">
-<button id="btn" onclick="toggle()">Compartir mi ubicación</button>
-</div>
-</div>
 <script>
-const CLAVE_ADMIN="ALEXISR01";
-const esAdmin=new URLSearchParams(location.search).get('admin')===CLAVE_ADMIN;
-if(!esAdmin){document.body.classList.add('solo');titulo.textContent='Compartir mi ubicación';sub.textContent='Pon tu nombre y dale compartir. Deja esta página abierta.';btnSat.style.display='none'}
-const firebaseConfig={apiKey:"AIzaSyAsaVE_JKyVHLqhoBm8MNPuZUvrj3W0Mns",authDomain:"ubicaciontreal1.firebaseapp.com",databaseURL:"https://ubicaciontreal1-default-rtdb.firebaseio.com",projectId:"ubicaciontreal1",storageBucket:"ubicaciontreal1.firebasestorage.app",messagingSenderId:"669334162875",appId:"1:669334162875:web:60b5cf05e24eebec86089e"};
-firebase.initializeApp(firebaseConfig);
-const db=firebase.database();
-const map=L.map('map',{zoomControl:false}).setView([27.85,-105.47],13);
-const calles=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
-const satelite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{x}/{y}');
-let esSat=false;
-btnSat.onclick=()=>{esSat=!esSat;document.body.classList.toggle('sat',esSat);btnSat.classList.toggle('on',esSat);if(esSat){map.removeLayer(calles);satelite.addTo(map)}else{map.removeLayer(satelite);calles.addTo(map)}};
-const colores=['#06c167','#276ef1','#e11900','#f5a623','#8e44ad','#00a8a8','#e91e63'];
-const color=n=>colores[[...n].reduce((a,c)=>a+c.charCodeAt(0),0)%colores.length];
-const hace=t=>{const s=Math.floor((Date.now()-t)/1000);return s<15?'En línea ahora':s<60?'Hace '+s+' seg':'Hace '+Math.floor(s/60)+' min'};
-let marcadores={},datos={},miPos=null,seguir=false;
-function pintar(){
-  lista.innerHTML=Object.entries(datos).length?'':'<div class="detalle">Esperando ubicaciones...</div>';
-  Object.entries(datos).sort((a,b)=>b[1].hora-a[1].hora).forEach(([id,p])=>{
-    const online=Date.now()-p.hora<30000;
-    const km=p.vel?Math.round(p.vel*3.6)+' km/h · ':'';
-    const d=document.createElement('div');d.className='persona';
-    d.innerHTML=`<div class="avatar" style="background:${color(p.nombre)}">${p.nombre[0].toUpperCase()}</div><div><div class="nombre">${p.nombre}</div><div class="detalle">${km}${hace(p.hora)}</div></div><div class="punto ${online?'':'off'}"></div>`;
-    d.onclick=()=>map.flyTo([p.lat,p.lng],17);
-    lista.appendChild(d);
-  });
-}
-if(esAdmin){
-  db.ref('ubicaciones').on('value',s=>{
-    datos=s.val()||{};
-    Object.keys(marcadores).forEach(id=>{if(!datos[id]){map.removeLayer(marcadores[id]);delete marcadores[id]}});
-    Object.entries(datos).forEach(([id,p])=>{
-      const icono=L.divIcon({className:'',html:`<div class="pin" style="background:${color(p.nombre)}">${p.nombre[0].toUpperCase()}</div>`,iconSize:[42,42],iconAnchor:[21,21]});
-      if(!marcadores[id])marcadores[id]=L.marker([p.lat,p.lng],{icon:icono}).addTo(map);
-      marcadores[id].setLatLng([p.lat,p.lng]).setIcon(icono).bindPopup('<b>'+p.nombre+'</b><br>'+hace(p.hora));
-    });
-    pintar();
-  });
-  setInterval(pintar,15000);
-}
-let watchId=null;const miId=localStorage.id||(localStorage.id=Date.now().toString());
-nombre.value=localStorage.nombre||'';
-function toggle(){watchId?detener():iniciar()}
-function iniciar(){
-  const n=nombre.value.trim();if(!n)return alert('Pon tu nombre');
-  localStorage.nombre=n;
-  watchId=navigator.geolocation.watchPosition(pos=>{
-    miPos=[pos.coords.latitude,pos.coords.longitude];
-    db.ref('ubicaciones/'+miId).set({nombre:n,lat:miPos[0],lng:miPos[1],vel:pos.coords.speed||0,hora:Date.now()});
-    if(seguir)map.panTo(miPos);
-    btn.textContent='Detener';btn.classList.add('stop');sub.textContent='Compartiendo en vivo. Deja esta página abierta.';
-  },()=>alert('Activa el permiso de ubicación'),{enableHighAccuracy:true});
-}
-function detener(){navigator.geolocation.clearWatch(watchId);watchId=null;db.ref('ubicaciones/'+miId).remove();btn.textContent='Compartir mi ubicación';btn.classList.remove('stop')}
-btnFollow.onclick=()=>{seguir=!seguir;btnFollow.classList.toggle('on',seguir);if(seguir&&miPos)map.flyTo(miPos,17);if(seguir&&!miPos)alert('Primero dale Compartir')};
+const firebaseConfig={apiKey:"AIzaSyAsaVE_JKyVHLqhoBm8MNPuZUvrj3WOMns",authDomain:"ubicaciontreal1.firebaseapp.com",databaseURL:"https://ubicaciontreal1-default-rtdb.firebaseio.com",projectId:"ubicaciontreal1",storageBucket:"ubicaciontreal1.firebasestorage.app",messagingSenderId:"669334162875",appId:"1:669334162875:web:60b5cf05e24eebec86089e"};
+firebase.initializeApp(firebaseConfig);const db=firebase.database();
+const esAdmin=new URLSearchParams(location.search).get('admin')==='ALEXISR01';
+if(esAdmin)document.getElementById('admin').style.display='block';
+
+const map=L.map('map').setView([27.0,-105.2],13);
+const calles=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19});
+const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19});
+const etiquetas=L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png',{maxZoom:19});
+let actual=calles.addTo(map);
+function capa(t){map.removeLayer(actual);map.removeLayer(etiquetas);actual=t==='mapa'?calles:sat;actual.addTo(map);if(t==='hib')etiquetas.addTo(map)}
+
+let yo=null,watchId=null,marcadores={},ultimoHist=0,ruta=null,usuarios={},ubicaciones={};
+const hoy=()=>new Date().toLocaleDateString('en-CA');
+const esc=s=>String(s||'').replace(/[&<>"']/g,'');
+
+db.ref('usuarios').on('value',s=>{usuarios=s.val()||{};pintar();
+ if(yo&&usuarios[yo.id]){if(usuarios[yo.id].bloqueado){terminar(false);alert('Tu usuario fue bloqueado por el administrador')} 
+ if(watchId!==null&&usuarios[yo.id].jornadaActiva===false)terminar(false)}});
+db.ref('ubicaciones').on('value',s=>{ubicaciones=s.val()||{};pintar()});
+
+function entrar(){const n=nombre.value.trim().toLowerCase(),p=pin.value.trim();
+ const e=Object.entries(usuarios).find(([id,u])=>u.nombre.toLowerCase()===n&&String(u.pin)===p);
+ if(!e){msg.textContent='Usuario o PIN incorrecto. Pídele a tu administrador que te agregue.';return}
+ if(e[1].bloqueado){msg.textContent='Usuario bloqueado.';return}
+ yo={id:e[0],nombre:e[1].nombre};login.style.display='none';app.style.display='block';
+ hola.textContent='Hola, '+yo.nombre;estado.textContent='Dale Iniciar jornada al empezar a trabajar.'}
+
+function iniciar(){if(!yo)return;db.ref('usuarios/'+yo.id).update({jornadaActiva:true,inicioJornada:Date.now()});
+ db.ref('jornadas/'+yo.id+'/'+hoy()).push({tipo:'inicio',hora:Date.now()});
+ estado.textContent='Buscando GPS... deja esta página abierta.';
+ watchId=navigator.geolocation.watchPosition(pos=>{const{latitude:lat,longitude:lng,accuracy}=pos.coords;
+  const datos={nombre:yo.nombre,lat,lng,precision:Math.round(accuracy),hora:Date.now(),activo:true};
+  db.ref('ubicaciones/'+yo.id).set(datos);
+  if(Date.now()-ultimoHist>20000){ultimoHist=Date.now();db.ref('historial/'+yo.id+'/'+hoy()).push(datos)}
+  estado.textContent='Compartiendo en vivo. Precisión: '+Math.round(accuracy)+' m';
+ },err=>{estado.textContent='Error de GPS: permite la ubicación y activa el GPS.'},{enableHighAccuracy:true,maximumAge:5000,timeout:20000})}
+
+function terminar(registrar){if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;
+ if(yo){db.ref('ubicaciones/'+yo.id).update({activo:false,hora:Date.now()});
+ db.ref('usuarios/'+yo.id).update({jornadaActiva:false});
+ if(registrar)db.ref('jornadas/'+yo.id+'/'+hoy()).push({tipo:'fin',hora:Date.now()});
+ estado.textContent='Jornada terminada.'}}
+
+function agregar(){const n=nuevoNombre.value.trim(),p=nuevoPin.value.trim();if(!n||!p)return alert('Pon nombre y PIN');
+ const id=n.toLowerCase().replace(/[^a-z0-9]/g,'')+Date.now().toString().slice(-4);
+ db.ref('usuarios/'+id).set({nombre:n,pin:p,bloqueado:false,jornadaActiva:false});
+ nuevoNombre.value='';nuevoPin.value='';alert('Usuario agregado: '+n)}
+function bloquear(id,b){db.ref('usuarios/'+id).update({bloqueado:b,jornadaActiva:false})}
+function eliminar(id){if(confirm('¿Eliminar este usuario?')){db.ref('usuarios/'+id).remove();db.ref('ubicaciones/'+id).remove()}}
+function finAdmin(id){db.ref('usuarios/'+id).update({jornadaActiva:false});db.ref('ubicaciones/'+id).update({activo:false,hora:Date.now()})}
+
+function pintar(){lista.innerHTML='';usuariosDiv();
+ Object.entries(usuarios).forEach(([id,u])=>{const x=ubicaciones[id];
+  const cuando=x?new Date(x.hora).toLocaleTimeString():'sin ubicación';
+  const vivo=x&&x.activo&&Date.now()-x.hora<120000;
+  const d=document.createElement('div');d.className='persona';
+  d.innerHTML='<b>'+(vivo?'🟢':'🔴')+' '+esc(u.nombre)+'</b>'+(u.bloqueado?' (bloqueado)':'')+
+   '<div class="chico">'+(vivo?'En vivo':'Última vez')+': '+cuando+'</div>';
+  const b=document.createElement('button');b.className='gris';b.textContent='Ver en mapa / historial de hoy';
+  b.onclick=()=>ver(id);d.appendChild(b);lista.appendChild(d);
+  if(x){if(marcadores[id])marcadores[id].setLatLng([x.lat,x.lng]);
+   else marcadores[id]=L.marker([x.lat,x.lng]).addTo(map).bindPopup(esc(u.nombre));
+   marcadores[id].bindPopup('<b>'+esc(u.nombre)+'</b><br>'+cuando)}})}
+
+function usuariosDiv(){const c=document.getElementById('usuarios');if(!esAdmin)return;c.innerHTML='';
+ Object.entries(usuarios).forEach(([id,u])=>{const d=document.createElement('div');d.className='persona';
+  d.innerHTML='<b>'+esc(u.nombre)+'</b> <span class="chico">PIN '+esc(u.pin)+'</span>';
+  const f=document.createElement('div');f.className='fila';
+  f.innerHTML='<button class="gris">Terminar jornada</button><button class="azul">'+(u.bloqueado?'Desbloquear':'Bloquear')+'</button><button class="rojo">Eliminar</button>';
+  f.children[0].onclick=()=>finAdmin(id);f.children[1].onclick=()=>bloquear(id,!u.bloqueado);f.children[2].onclick=()=>eliminar(id);
+  d.appendChild(f);c.appendChild(d)})}
+
+function ver(id){const x=ubicaciones[id];if(x)map.setView([x.lat,x.lng],17);
+ db.ref('historial/'+id+'/'+hoy()).once('value',s=>{const pts=Object.values(s.val()||{}).sort((a,b)=>a.hora-b.hora).map(p=>[p.lat,p.lng]);
+  quitarRuta();if(pts.length>1){ruta=L.polyline(pts,{color:'lime',weight:5}).addTo(map);map.fitBounds(ruta.getBounds())}
+  else alert('Todavía no hay recorrido guardado hoy de esta persona.')})}
+function quitarRuta(){if(ruta)map.removeLayer(ruta);ruta=null}
 </script></body></html>
