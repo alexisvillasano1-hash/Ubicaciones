@@ -1,17 +1,23 @@
 <!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>UbiNaica</title><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<style>body{margin:0;font-family:Arial;background:#111;color:#fff}#map{height:55vh}.panel{padding:12px;overflow:auto;height:45vh;box-sizing:border-box}input,button,select{width:100%;padding:12px;margin:5px 0;border-radius:10px;border:0;box-sizing:border-box;font-size:16px}button{background:#22c55e;color:#fff;font-weight:bold}.gris{background:#333}.rojo{background:#dc2626}.azul{background:#2563eb}.fila{display:flex;gap:6px}.fila button{flex:1}.persona{background:#222;padding:10px;border-radius:10px;margin:6px 0}.chico{font-size:13px;color:#bbb}h2,h3{margin:6px 0}</style></head>
+<title>Todos Atentos</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icono.png"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>body{margin:0;font-family:Arial;background:#000;color:#fff}#map{height:42vh}.panel{padding:12px;overflow:auto;height:58vh;box-sizing:border-box}input,button,select{width:100%;padding:12px;margin:5px 0;border-radius:10px;border:0;box-sizing:border-box;font-size:16px}button{background:#22c55e;color:#fff;font-weight:bold}.gris{background:#333}.rojo{background:#dc2626}.azul{background:#2563eb}.fila{display:flex;gap:6px}.fila button{flex:1}.persona,.msg{background:#1a1a1a;padding:10px;border-radius:10px;margin:6px 0}.chico{font-size:13px;color:#bbb}h2,h3{margin:6px 0}#btnRadio{background:#2563eb;font-size:20px;padding:22px;border-radius:16px;touch-action:none;user-select:none;-webkit-user-select:none}#btnRadio.grabando{background:#dc2626}</style></head>
 <body><div id="map"></div><div class="panel">
 <div class="fila"><button class="gris" onclick="capa('mapa')">Mapa</button><button class="gris" onclick="capa('sat')">Satélite</button><button class="gris" onclick="capa('hib')">Híbrido</button></div>
+<button id="btnInstalar" class="azul" style="display:none" onclick="instalar()">📲 Instalar Todos Atentos como app</button>
 
-<div id="login"><h2>UbiNaica</h2><p class="chico">Entra con el usuario y PIN que te dio tu administrador.</p>
+<div id="login"><h2>🔥 Todos Atentos</h2><p class="chico">Entra con el usuario y PIN que te dio tu administrador.</p>
 <input id="nombre" placeholder="Tu nombre"><input id="pin" type="password" inputmode="numeric" placeholder="PIN">
 <button onclick="entrar()">Entrar</button><p id="msg"></p></div>
 
 <div id="app" style="display:none"><h3 id="hola"></h3>
-<button id="btnJornada" onclick="iniciar()">▶ Iniciar jornada y compartir</button>
+<button onclick="iniciar()">▶ Iniciar jornada y compartir</button>
 <button class="rojo" onclick="terminar(true)">■ Terminar mi jornada</button>
-<p id="estado" class="chico"></p></div>
+<p id="estado" class="chico"></p>
+<h3>📻 Radio / Mensajes</h3>
+<select id="destino"><option value="general">📢 Canal general (todos)</option></select>
+<button id="btnRadio">🎙️ MANTÉN PRESIONADO PARA HABLAR</button>
+<div class="fila"><input id="texto" placeholder="Escribe un aviso..." style="flex:3"><button class="azul" style="flex:1" onclick="enviarTexto()">Enviar</button></div>
+<div id="mensajes"></div></div>
 
 <div id="admin" style="display:none"><h3>Panel administrador</h3>
 <input id="nuevoNombre" placeholder="Nombre del repartidor"><input id="nuevoPin" inputmode="numeric" placeholder="PIN para él">
@@ -29,6 +35,8 @@ const firebaseConfig={apiKey:"AIzaSyAsaVE_JKyVHLqhoBm8MNPuZUvrj3WOMns",authDomai
 firebase.initializeApp(firebaseConfig);const db=firebase.database();
 const esAdmin=new URLSearchParams(location.search).get('admin')==='ALEXISR01';
 if(esAdmin)document.getElementById('admin').style.display='block';
+let promptInstalar=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();promptInstalar=e;btnInstalar.style.display='block'});
+function instalar(){if(promptInstalar)promptInstalar.prompt()}
 
 const map=L.map('map').setView([27.0,-105.2],13);
 const calles=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19});
@@ -37,21 +45,69 @@ const etiquetas=L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels
 let actual=calles.addTo(map);
 function capa(t){map.removeLayer(actual);map.removeLayer(etiquetas);actual=t==='mapa'?calles:sat;actual.addTo(map);if(t==='hib')etiquetas.addTo(map)}
 
-let yo=null,watchId=null,marcadores={},ultimoHist=0,ruta=null,usuarios={},ubicaciones={};
+let yo=null,watchId=null,marcadores={},ultimoHist=0,ruta=null,usuarios={},ubicaciones={},recibidos={},horaEntrada=0;
 const hoy=()=>new Date().toLocaleDateString('en-CA');
 const esc=s=>String(s||'').replace(/[&<>"']/g,'');
 
 db.ref('usuarios').on('value',s=>{usuarios=s.val()||{};pintar();
- if(yo&&usuarios[yo.id]){if(usuarios[yo.id].bloqueado){terminar(false);alert('Tu usuario fue bloqueado por el administrador')} 
+ if(yo&&usuarios[yo.id]){if(usuarios[yo.id].bloqueado){terminar(false);alert('Tu usuario fue bloqueado')}
  if(watchId!==null&&usuarios[yo.id].jornadaActiva===false)terminar(false)}});
 db.ref('ubicaciones').on('value',s=>{ubicaciones=s.val()||{};pintar()});
+db.ref('recibidos').on('value',s=>{recibidos=s.val()||{};actualizarRecibidos()});
 
 function entrar(){const n=nombre.value.trim().toLowerCase(),p=pin.value.trim();
  const e=Object.entries(usuarios).find(([id,u])=>u.nombre.toLowerCase()===n&&String(u.pin)===p);
- if(!e){msg.textContent='Usuario o PIN incorrecto. Pídele a tu administrador que te agregue.';return}
+ if(!e){msg.textContent='Usuario o PIN incorrecto.';return}
  if(e[1].bloqueado){msg.textContent='Usuario bloqueado.';return}
- yo={id:e[0],nombre:e[1].nombre};login.style.display='none';app.style.display='block';
- hola.textContent='Hola, '+yo.nombre;estado.textContent='Dale Iniciar jornada al empezar a trabajar.'}
+ yo={id:e[0],nombre:e[1].nombre};horaEntrada=Date.now();
+ login.style.display='none';app.style.display='block';
+ hola.textContent='🔥 Todos Atentos, '+yo.nombre;estado.textContent='Dale Iniciar jornada al empezar.';
+ chirp();escucharMensajes();pintar()}
+
+function chirp(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)();
+ [0,0.18].forEach(t=>{const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=1900;
+ o.connect(g);g.connect(ctx.destination);g.gain.value=0.25;o.start(ctx.currentTime+t);o.stop(ctx.currentTime+t+0.12)})}catch(e){}}
+
+function escucharMensajes(){db.ref('mensajes').limitToLast(30).on('child_added',s=>{
+ const m=s.val(),id=s.key;if(!m)return;
+ const paraMi=m.destino==='general'||m.destino===yo.id||m.deId===yo.id;
+ if(!paraMi)return;
+ const d=document.createElement('div');d.className='msg';d.id='m_'+id;
+ const destinoTxt=m.destino==='general'?'📢 General':'✉️ Directo';
+ d.innerHTML='<b>'+esc(m.deNombre)+'</b> <span class="chico">'+destinoTxt+' · '+new Date(m.hora).toLocaleTimeString()+'</span>'+
+  (m.tipo==='texto'?'<div>'+esc(m.texto)+'</div>':'<div class="chico">🎙️ Mensaje de voz</div>')+
+  '<div class="chico" id="r_'+id+'"></div>';
+ mensajes.prepend(d);actualizarRecibidos();
+ if(m.deId!==yo.id){db.ref('recibidos/'+id+'/'+yo.id).set(Date.now());
+  if(m.hora>horaEntrada){chirp();
+   if(m.tipo==='voz'&&m.audio)setTimeout(()=>new Audio(m.audio).play().catch(()=>{}),450)}}}))}
+
+function actualizarRecibidos(){Object.entries(recibidos).forEach(([mid,quienes])=>{
+ const el=document.getElementById('r_'+mid);if(!el)return;
+ el.textContent='✓ Recibido por: '+Object.entries(quienes).map(([uid,h])=>
+  (usuarios[uid]?usuarios[uid].nombre:uid)+' '+new Date(h).toLocaleTimeString()).join(', ')})}
+
+function enviarTexto(){const t=texto.value.trim();if(!t||!yo)return;
+ db.ref('mensajes').push({deId:yo.id,deNombre:yo.nombre,destino:destino.value,tipo:'texto',texto:t,hora:Date.now()});
+ texto.value=''}
+
+let grabadora=null,pedazos=[];
+const btnR=document.getElementById('btnRadio');
+btnR.addEventListener('pointerdown',async e=>{e.preventDefault();if(!yo||grabadora)return;
+ try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+ grabadora=new MediaRecorder(stream);pedazos=[];
+ grabadora.ondataavailable=ev=>pedazos.push(ev.data);
+ grabadora.onstop=()=>{stream.getTracks().forEach(t=>t.stop());
+  const blob=new Blob(pedazos,{type:grabadora.mimeType});grabadora=null;
+  if(blob.size<1000)return;
+  const lector=new FileReader();lector.onload=()=>{
+   db.ref('mensajes').push({deId:yo.id,deNombre:yo.nombre,destino:destino.value,tipo:'voz',audio:lector.result,hora:Date.now()})};
+  lector.readAsDataURL(blob)};
+ grabadora.start();btnR.classList.add('grabando');btnR.textContent='🔴 HABLANDO... suelta para enviar';chirp();
+ }catch(err){alert('Permite el micrófono para usar el radio')}});
+['pointerup','pointerleave','pointercancel'].forEach(ev=>btnR.addEventListener(ev,()=>{
+ if(grabadora&&grabadora.state==='recording')grabadora.stop();
+ btnR.classList.remove('grabando');btnR.textContent='🎙️ MANTÉN PRESIONADO PARA HABLAR'}));
 
 function iniciar(){if(!yo)return;db.ref('usuarios/'+yo.id).update({jornadaActiva:true,inicioJornada:Date.now()});
  db.ref('jornadas/'+yo.id+'/'+hoy()).push({tipo:'inicio',hora:Date.now()});
@@ -61,7 +117,7 @@ function iniciar(){if(!yo)return;db.ref('usuarios/'+yo.id).update({jornadaActiva
   db.ref('ubicaciones/'+yo.id).set(datos);
   if(Date.now()-ultimoHist>20000){ultimoHist=Date.now();db.ref('historial/'+yo.id+'/'+hoy()).push(datos)}
   estado.textContent='Compartiendo en vivo. Precisión: '+Math.round(accuracy)+' m';
- },err=>{estado.textContent='Error de GPS: permite la ubicación y activa el GPS.'},{enableHighAccuracy:true,maximumAge:5000,timeout:20000})}
+ },err=>{estado.textContent='Error de GPS: permite la ubicación.'},{enableHighAccuracy:true,maximumAge:5000,timeout:20000})}
 
 function terminar(registrar){if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;
  if(yo){db.ref('ubicaciones/'+yo.id).update({activo:false,hora:Date.now()});
@@ -78,6 +134,10 @@ function eliminar(id){if(confirm('¿Eliminar este usuario?')){db.ref('usuarios/'
 function finAdmin(id){db.ref('usuarios/'+id).update({jornadaActiva:false});db.ref('ubicaciones/'+id).update({activo:false,hora:Date.now()})}
 
 function pintar(){lista.innerHTML='';usuariosDiv();
+ const sel=destino.value;destino.innerHTML='<option value="general">📢 Canal general (todos)</option>';
+ Object.entries(usuarios).forEach(([id,u])=>{if(!yo||id!==yo.id){
+  const o=document.createElement('option');o.value=id;o.textContent='✉️ Directo a '+u.nombre;destino.appendChild(o)}});
+ destino.value=[...destino.options].some(o=>o.value===sel)?sel:'general';
  Object.entries(usuarios).forEach(([id,u])=>{const x=ubicaciones[id];
   const cuando=x?new Date(x.hora).toLocaleTimeString():'sin ubicación';
   const vivo=x&&x.activo&&Date.now()-x.hora<120000;
@@ -101,6 +161,6 @@ function usuariosDiv(){const c=document.getElementById('usuarios');if(!esAdmin)r
 function ver(id){const x=ubicaciones[id];if(x)map.setView([x.lat,x.lng],17);
  db.ref('historial/'+id+'/'+hoy()).once('value',s=>{const pts=Object.values(s.val()||{}).sort((a,b)=>a.hora-b.hora).map(p=>[p.lat,p.lng]);
   quitarRuta();if(pts.length>1){ruta=L.polyline(pts,{color:'lime',weight:5}).addTo(map);map.fitBounds(ruta.getBounds())}
-  else alert('Todavía no hay recorrido guardado hoy de esta persona.')})}
+  else alert('Todavía no hay recorrido guardado hoy.')})}
 function quitarRuta(){if(ruta)map.removeLayer(ruta);ruta=null}
 </script></body></html>
